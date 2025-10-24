@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VBX Voicemorph 2</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use Inter font family -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        
+        /* Default: Dark Mode */
+        :root {
+            --bg-color: #0d1117;
+            --text-color: #e5e7eb;
+            --card-color: #1f2937;
+            --border-color: #374151;
+            --accent-color: #a78bfa; /* Violet accent */
+            --piano-white-bg: #ffffff;
+            --piano-white-border: #1f2937;
+            --piano-black-bg: #111827;
+            --piano-black-border: #000000;
+        }
+
+        /* Light Mode Overrides */
+        .light-mode {
+            --bg-color: #f3f4f6;
+            --text-color: #1f2937;
+            --card-color: #ffffff;
+            --border-color: #d1d5db;
+            --accent-color: #7c3aed; /* Darker violet */
+            --piano-white-bg: #ffffff;
+            --piano-white-border: #9ca3af;
+            --piano-black-bg: #111827;
+            --piano-black-border: #000000;
+        }
+
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            transition: background-color 0.5s, color 0.5s;
+        }
+        
+        /* Dynamic Theming */
+        .accent-bg { background-color: var(--accent-color); }
+        .accent-text { color: var(--accent-color); }
+        .accent-border { border-color: var(--accent-color); }
+        .card-bg { background-color: var(--card-color); }
+        
+        /* --- PIANO KEYBOARD STYLES (More realistic) --- */
+        #keyboard {
+            position: relative;
+            display: flex;
+            width: 100%;
+            height: 12rem; 
+            padding: 0 1px; /* Small padding to contain borders */
+        }
+        .white-key {
+            /* Fixed percentage width ensures consistent shape */
+            flex-shrink: 0;
+            @apply h-full rounded-b-lg cursor-pointer transition-colors duration-75 ease-in-out shadow-lg relative z-0;
+            border: 1px solid var(--piano-white-border);
+            border-top: none; 
+            margin-right: -1px; /* Overlap borders slightly */
+            background-color: var(--piano-white-bg);
+            width: calc(100% / 11); /* Default width based on the number of white keys */
+        }
+        .black-key {
+            @apply h-3/5 absolute z-10 cursor-pointer transition-colors duration-75 ease-in-out shadow-xl rounded-b-md;
+            top: 0;
+            width: 6.5%; /* Calculated width for aesthetics */
+            background-color: var(--piano-black-bg);
+            border: 1px solid var(--piano-black-border);
+            transform: translateX(-50%); 
+        }
+        
+        /* Active States */
+        .key-active-white {
+            background-color: var(--accent-color) !important;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.5), 0 2px 5px rgba(0,0,0,0.2);
+            transform: translateY(2px);
+            @apply ring-4 ring-offset-1 ring-offset-white ring-opacity-50 ring-purple-400 !bg-purple-300;
+        }
+        .key-active-black {
+            background-color: #3f3f46 !important; /* Darker active black */
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.5);
+            transform: translateX(-50%) translateY(2px);
+            @apply !bg-gray-700 ring-4 ring-offset-1 ring-offset-black ring-opacity-50 ring-purple-400;
+        }
+        
+        .key-label {
+            @apply absolute bottom-2 text-xs font-mono select-none;
+        }
+        .white-key .key-label {
+            color: #374151 !important;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        .black-key .key-label {
+            color: #d1d5db !important;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        /* Range slider color */
+        input[type=range]::-webkit-slider-thumb {
+            background: var(--accent-color);
+        }
+        input[type=range]::-moz-range-thumb {
+            background: var(--accent-color);
+        }
+
+    </style>
+</head>
+<body class="min-h-screen p-4 sm:p-8 transition-colors duration-300">
+
+    <!-- Main Container -->
+    <div class="max-w-6xl mx-auto space-y-8">
+        <header class="text-center pb-4 border-b accent-border transition-colors duration-300">
+            <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tighter">
+                <span class="accent-text transition-colors duration-300">VBX</span> Voicemorph 2
+            </h1>
+            <p class="mt-1" style="color: var(--text-color);">Upload a voice (modulator) and play with the carrier source.</p>
+        </header>
+
+        <!-- Status & Playback Control -->
+        <div class="flex flex-col sm:flex-row justify-between items-center card-bg p-4 rounded-xl shadow-2xl space-y-4 sm:space-y-0">
+            <div id="status-message" class="text-sm font-medium text-yellow-400">
+                Audio Context Suspended. Click Play to start.
+            </div>
+            <div class="flex flex-col sm:flex-row space-y-2 sm:space-y-0 sm:space-x-4 w-full sm:w-auto">
+                <button id="play-button" class="accent-bg text-gray-900 font-bold py-3 px-8 rounded-full shadow-lg hover:shadow-xl transition transform hover:scale-[1.02] active:scale-[0.98] focus:outline-none focus:ring-4 ring-offset-2 ring-offset-gray-900 ring-opacity-70 disabled:opacity-50" disabled>
+                    Play Vocoder
+                </button>
+                <button id="download-button" class="bg-gray-600 text-white font-bold py-3 px-8 rounded-full shadow-lg hover:bg-gray-700 transition transform disabled:opacity-50" disabled>
+                    Download Output
+                </button>
+            </div>
+        </div>
+        
+        <!-- Progress Bar Section -->
+        <div id="progress-container" class="card-bg p-4 rounded-xl shadow-inner mt-4">
+            <div class="flex justify-between items-center mb-2">
+                <p class="text-sm font-medium">Modulator Progress</p>
+                <span id="progress-time" class="text-sm font-mono text-gray-400">0:00 / 0:00</span>
+            </div>
+            <div id="progress-bar-track" class="w-full h-3 rounded-full bg-gray-700 overflow-hidden">
+                <div id="progress-bar-fill" class="h-full accent-bg transition-all duration-100 ease-linear" style="width: 0%;"></div>
+            </div>
+        </div>
+
+
+        <!-- Main Grid Layout -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <!-- File & Source Control (Col 1) -->
+            <div class="lg:col-span-1 space-y-6">
+                <h2 class="text-2xl font-semibold mb-4 border-l-4 pl-3 accent-border transition-colors duration-300">Sources</h2>
+
+                <!-- Modulator Input -->
+                <div class="card-bg p-6 rounded-xl shadow-lg space-y-3">
+                    <label for="modulator-file" class="block text-lg font-medium">Modulator (Voice) <span class="text-red-500">*</span></label>
+                    <input type="file" id="modulator-file" accept="audio/*, video/*" class="w-full text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:accent-bg file:text-gray-900 hover:file:opacity-90 transition duration-300">
+                    <p id="modulator-info" class="text-xs text-gray-400 pt-1">No file loaded. Accepts audio and video (e.g., MP3, MP4, WAV).</p>
+                </div>
+
+                <!-- Carrier Mode Toggle -->
+                <div class="card-bg p-6 rounded-xl shadow-lg space-y-3">
+                    <label class="inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="piano-mode-toggle" class="sr-only peer" checked>
+                        <div class="relative w-11 h-6 bg-gray-500 rounded-full peer peer-focus:ring-4 ring-offset-2 ring-offset-var(--bg-color) ring-opacity-70 peer-checked:accent-bg after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
+                        <span class="ms-3 text-lg font-medium">Use Piano as Carrier</span>
+                    </label>
+                    <p class="text-xs text-gray-400">Switch off to upload a Carrier audio file instead.</p>
+                </div>
+
+                <!-- Carrier Input (Hidden when piano is active) -->
+                <div id="carrier-upload-section" class="card-bg p-6 rounded-xl shadow-lg space-y-3 hidden">
+                    <label for="carrier-file" class="block text-lg font-medium">Carrier (Synth/Pad)</label>
+                    <input type="file" id="carrier-file" accept="audio/*, video/*" class="w-full text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:accent-bg file:text-gray-900 hover:file:opacity-90 transition duration-300">
+                    <p id="carrier-info" class="text-xs text-gray-400 pt-1">No file loaded. Accepts audio and video (e.g., MP3, MP4, WAV).</p>
+                </div>
+
+            </div>
+
+            <!-- Settings & Theme (Col 2) -->
+            <div class="lg:col-span-1 space-y-6">
+                <h2 class="text-2xl font-semibold mb-4 border-l-4 pl-3 accent-border transition-colors duration-300">Vocoder Settings</h2>
+
+                <div class="card-bg p-6 rounded-xl shadow-lg space-y-6">
+                    <!-- Band Count -->
+                    <div>
+                        <label for="bands-slider" class="block text-lg font-medium flex justify-between">
+                            Number of Bands: <span id="bands-value" class="font-bold accent-text transition-colors duration-300">16</span>
+                        </label>
+                        <input type="range" id="bands-slider" min="8" max="32" value="16" step="1" class="w-full h-2 rounded-lg appearance-none cursor-pointer range-lg accent-bg">
+                    </div>
+                    
+                    <!-- Envelope Filter Cutoff (Envelope Speed) -->
+                    <div>
+                        <label for="cutoff-slider" class="block text-lg font-medium flex justify-between">
+                            Envelope Cutoff (Hz): <span id="cutoff-value" class="font-bold accent-text transition-colors duration-300">20</span>
+                            <span class="text-xs text-gray-400 self-end">(Lower = smoother, Higher = faster)</span>
+                        </label>
+                        <input type="range" id="cutoff-slider" min="1" max="50" value="20" step="1" class="w-full h-2 rounded-lg appearance-none cursor-pointer range-lg accent-bg">
+                    </div>
+
+                    <!-- Envelope Floor Gain -->
+                    <div>
+                        <label for="floor-gain-slider" class="block text-lg font-medium flex justify-between">
+                            Floor Gain (dB): <span id="floor-gain-value" class="font-bold accent-text transition-colors duration-300">-60</span>
+                            <span class="text-xs text-gray-400 self-end">(Minimum carrier level)</span>
+                        </label>
+                        <input type="range" id="floor-gain-slider" min="-80" max="-10" value="-60" step="1" class="w-full h-2 rounded-lg appearance-none cursor-pointer range-lg accent-bg">
+                    </div>
+                    
+                    <!-- Dark/Light Mode Switcher -->
+                    <div class="pt-4 border-t" style="border-color: var(--border-color);">
+                        <label class="inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="theme-mode-toggle" class="sr-only peer">
+                            <div class="relative w-11 h-6 bg-gray-500 rounded-full peer peer-focus:ring-4 ring-offset-2 ring-offset-var(--bg-color) peer-checked:accent-bg after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
+                            <span class="ms-3 text-lg font-medium" id="theme-label">Dark Mode</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Visualization / Output (Col 3) -->
+            <div class="lg:col-span-1 space-y-6">
+                <h2 class="text-2xl font-semibold mb-4 border-l-4 pl-3 accent-border transition-colors duration-300">Output Monitor</h2>
+                <div class="card-bg p-6 rounded-xl shadow-lg aspect-video flex items-center justify-center">
+                    <canvas id="visualizer" class="w-full h-full rounded-lg" style="background-color: var(--border-color);"></canvas>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Piano Keyboard (Full Width) -->
+        <div id="piano-section" class="card-bg p-3 sm:p-6 rounded-xl shadow-inner mt-8">
+            <h2 class="text-xl font-semibold mb-4 accent-text transition-colors duration-300">Piano Carrier Keyboard (MIDI: C3 - F4)</h2>
+            <div id="keyboard" class="relative select-none">
+                <!-- Keys are programmatically generated -->
+            </div>
+            <p class="text-center text-gray-500 text-sm mt-3">Play with mouse, touch, or keyboard keys (A-L, W-Y for sharps).</p>
+        </div>
+    </div>
+
+    <!-- Modals for messages -->
+    <div id="modal-container" class="fixed inset-0 bg-black bg-opacity-75 z-50 hidden items-center justify-center">
+        <div class="card-bg p-8 rounded-xl shadow-2xl max-w-sm w-full text-center space-y-4">
+            <h3 id="modal-title" class="text-xl font-bold accent-text"></h3>
+            <p id="modal-message" class="text-gray-300"></p>
+            <button onclick="closeModal()" class="w-full py-2 accent-bg text-gray-900 rounded-full font-semibold">OK</button>
+        </div>
+    </div>
+
+    <script>
+        // --- Global Variables and Setup ---
+        let audioContext;
+        let modulatorBuffer = null;
+        let carrierBuffer = null;
+        let modulatorSource = null;
+        let carrierSource = null;
+        let vocoder = null;
+        let isPlaying = false;
+        let isPianoMode = true;
+        
+        let mediaRecorder;
+        let recordedChunks = [];
+        let destinationNode; // MediaStreamDestinationNode for recording
+        
+        let playbackStartTime = 0;
+        let modulatorDuration = 0;
+        let progressAnimationId = null;
+
+        
+        // MIDI notes for two octaves (C3 to F4)
+        const PIANO_NOTES = [
+            { note: 'C3', freq: 130.81, key: 'A', class: 'white', offset: 0 },
+            { note: 'C#3', freq: 138.59, key: 'W', class: 'black', offset: 0.5 },
+            { note: 'D3', freq: 146.83, key: 'S', class: 'white', offset: 1 },
+            { note: 'D#3', freq: 155.56, key: 'E', class: 'black', offset: 1.5 },
+            { note: 'E3', freq: 164.81, key: 'D', class: 'white', offset: 2 },
+            { note: 'F3', freq: 174.61, key: 'F', class: 'white', offset: 3 },
+            { note: 'F#3', freq: 184.99, key: 'T', class: 'black', offset: 3.5 },
+            { note: 'G3', freq: 196.00, key: 'G', class: 'white', offset: 4 },
+            { note: 'G#3', freq: 207.65, key: 'Y', class: 'black', offset: 4.5 },
+            { note: 'A3', freq: 220.00, key: 'H', class: 'white', offset: 5 },
+            { note: 'A#3', freq: 233.08, key: 'U', class: 'black', offset: 5.5 },
+            { note: 'B3', freq: 246.94, key: 'J', class: 'white', offset: 6 },
+            { note: 'C4', freq: 261.63, key: 'K', class: 'white', offset: 7 },
+            { note: 'C#4', freq: 277.18, key: 'O', class: 'black', offset: 7.5 },
+            { note: 'D4', freq: 293.66, key: 'L', class: 'white', offset: 8 },
+            { note: 'D#4', freq: 311.13, key: 'P', class: 'black', offset: 8.5 },
+            { note: 'E4', freq: 329.63, key: ';', class: 'white', offset: 9 },
+            { note: 'F4', freq: 349.23, key: "'", class: 'white', offset: 10 }
+        ];
+        
+        const activeOscillators = new Map();
+        const WHITE_KEY_COUNT = PIANO_NOTES.filter(n => n.class === 'white').length;
+        const WHITE_KEY_WIDTH_PERCENT = 100 / WHITE_KEY_COUNT;
+
+
+        // --- Utility Functions ---
+
+        function openModal(title, message) {
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-message').textContent = message;
+            document.getElementById('modal-container').classList.remove('hidden');
+            document.getElementById('modal-container').classList.add('flex');
+        }
+
+        function closeModal() {
+            document.getElementById('modal-container').classList.remove('flex');
+            document.getElementById('modal-container').classList.add('hidden');
+        }
+
+        function formatTime(seconds) {
+            if (isNaN(seconds) || seconds < 0) return '0:00';
+            const minutes = Math.floor(seconds / 60);
+            const remainingSeconds = Math.floor(seconds % 60);
+            return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
+        }
+        
+        function updatePlayButton() {
+            const playButton = document.getElementById('play-button');
+            const downloadButton = document.getElementById('download-button');
+            const required = isPianoMode ? modulatorBuffer : (modulatorBuffer && carrierBuffer);
+            
+            playButton.disabled = !required;
+            playButton.textContent = isPlaying ? 'Stop Vocoder' : 'Play Vocoder';
+            playButton.classList.toggle('bg-red-500', isPlaying);
+            playButton.classList.toggle('accent-bg', !isPlaying);
+            
+            downloadButton.disabled = isPlaying || recordedChunks.length === 0;
+            
+            // Update initial time display
+            document.getElementById('progress-time').textContent = `0:00 / ${formatTime(modulatorDuration)}`;
+        }
+
+        function setStatus(message, isError = false) {
+            const status = document.getElementById('status-message');
+            status.textContent = message;
+            status.className = 'text-sm font-medium';
+            status.classList.add(isError ? 'text-red-400' : 'text-yellow-400');
+            if (!isError && isPlaying) status.classList.add('text-green-400');
+        }
+        
+        function dbToGain(db) {
+            return Math.pow(10, db / 20);
+        }
+
+        // --- Core Vocoder Logic (With per-band Envelope Followers) ---
+        
+        class Vocoder {
+            constructor(context, modulatorSourceNode, carrierSourceNode, numBands, cutoffFreq, floorDb) {
+                this.context = context;
+                // We no longer connect modulatorSourceNode directly to filters, use the pre-gain node instead
+                this.modulatorSource = modulatorSourceNode; 
+                this.carrierSource = carrierSourceNode;
+                this.numBands = numBands;
+
+                this.nodes = []; // Array to hold all per-band nodes for easy cleanup
+                
+                this.floorGain = dbToGain(floorDb); 
+                
+                this.outputGain = context.createGain();
+                // FIX #7: Scale output gain to prevent clipping
+                this.outputGain.gain.value = 1.0 / Math.sqrt(this.numBands); 
+                
+                // Analyser for visualization
+                this.analyserNode = context.createAnalyser();
+                this.analyserNode.fftSize = 256;
+                this.analyserNode.smoothingTimeConstant = 0.8; 
+
+                // FIX #1: Modulator Pre-Gain (Normalization/Boost)
+                const modPreGain = context.createGain();
+                modPreGain.gain.value = 5.0; 
+                this.modulatorSource.connect(modPreGain);
+
+                // Frequency range: 80 Hz to 10 kHz
+                const lowFreq = 80;
+                const highFreq = 10000;
+                
+                const minLog = Math.log(lowFreq);
+                const maxLog = Math.log(highFreq);
+                const step = (maxLog - minLog) / this.numBands;
+                
+                // Create a full-wave rectifier wave shaperr curve (abs(x))
+                const curve = new Float32Array(65536);
+                for (let i = 0; i < 65536; i++) {
+                    const input = (i / 32768) - 1; // map index to -1 to 1
+                    curve[i] = Math.abs(input);
+                }
+
+                for (let i = 0; i < this.numBands; i++) {
+                    const centerLog = minLog + i * step;
+                    const centerFreq = Math.exp(centerLog);
+                    
+                    // FIX #4: Use a wider Q for better band overlap
+                    const Q = 3.5; 
+                    
+                    // --- Modulator Path (Envelope Follower Chain) ---
+                    
+                    // 1. Modulator Filter Bank (Bandpass)
+                    const modFilter = context.createBiquadFilter();
+                    modFilter.type = 'bandpass';
+                    modFilter.frequency.setValueAtTime(centerFreq, context.currentTime);
+                    modFilter.Q.setValueAtTime(Q, context.currentTime);
+                    // Connect Pre-Gain to filter
+                    modPreGain.connect(modFilter);
+
+                    // 2. Rectifier (Absolute Value)
+                    const rectifier = context.createWaveShaper();
+                    rectifier.curve = curve;
+                    modFilter.connect(rectifier); 
+
+                    // 3. Envelope Smoother (Lowpass Filter)
+                    const envelopeSmoother = context.createBiquadFilter();
+                    envelopeSmoother.type = 'lowpass';
+                    envelopeSmoother.frequency.setValueAtTime(cutoffFreq, context.currentTime);
+                    rectifier.connect(envelopeSmoother);
+
+                    // FIX #3: DC Blocker (Highpass Filter to remove DC bias from envelope)
+                    const dcBlocker = context.createBiquadFilter();
+                    dcBlocker.type = 'highpass';
+                    dcBlocker.frequency.setValueAtTime(5, context.currentTime); // Very low cutoff (5Hz)
+                    envelopeSmoother.connect(dcBlocker);
+
+                    // 4. Gain Scaler (to boost low-amplitude envelope signal)
+                    const gainScale = context.createGain();
+                    gainScale.gain.value = 5; 
+                    dcBlocker.connect(gainScale);
+
+                    // --- Carrier Path (VCAs) ---
+
+                    // 5. Carrier Filter Bank (Bandpass)
+                    const carFilter = context.createBiquadFilter();
+                    carFilter.type = 'bandpass';
+                    carFilter.frequency.setValueAtTime(centerFreq, context.currentTime);
+                    carFilter.Q.setValueAtTime(Q, context.currentTime);
+                    this.carrierSource.connect(carFilter);
+
+                    // 6. Gain Node (The VCA)
+                    const gainNode = context.createGain();
+                    gainNode.gain.value = this.floorGain; // Set VCA floor gain
+                    carFilter.connect(gainNode);
+                    gainNode.connect(this.outputGain);
+                    
+                    // The MAGIC: Connect the Envelope Smoother output (via DC Blocker & Gain Scale) 
+                    // to the Carrier Gain Node's gain parameter
+                    gainScale.connect(gainNode.gain); 
+                    
+                    // Store all 7 nodes for cleanup: modFilter, rectifier, envelopeSmoother, dcBlocker, gainScale, carFilter, gainNode
+                    this.nodes.push(modFilter, rectifier, envelopeSmoother, dcBlocker, gainScale, carFilter, gainNode);
+                }
+
+                // Connect output to final destinations
+                this.outputGain.connect(context.destination);
+                this.outputGain.connect(this.analyserNode);
+                
+                if (destinationNode) {
+                    this.outputGain.connect(destinationNode);
+                }
+                
+                // Also store the pre-gain node for disconnection
+                this.modPreGain = modPreGain;
+            }
+
+            stop() {
+                // Safely disconnect all final connections
+                try { this.outputGain.disconnect(this.context.destination); } catch(e) { console.error("Disconnect error (destination):", e.message); }
+                try { this.outputGain.disconnect(this.analyserNode); } catch(e) { console.error("Disconnect error (analyser):", e.message); }
+                if (destinationNode) {
+                    try { this.outputGain.disconnect(destinationNode); } catch(e) { console.error("Disconnect error (recorder):", e.message); }
+                }
+
+                // Disconnect source nodes safely
+                if(this.modulatorSource) { try { this.modulatorSource.disconnect(); } catch(e) {} }
+                if(this.carrierSource) { try { this.carrierSource.disconnect(); } catch(e) {} }
+                if(this.modPreGain) { try { this.modPreGain.disconnect(); } catch(e) {} }
+                
+                // Disconnect all per-band nodes (7 per band)
+                this.nodes.forEach(node => {
+                    try { node.disconnect(); } catch(e) {}
+                });
+            }
+            
+            // Allows dynamic update of the envelope speed
+            updateCutoff(newCutoff) {
+                // Envelope Smoother is the 3rd node (index 2) in every group of 7
+                // Node structure: modFilter (0), rectifier (1), envelopeSmoother (2), dcBlocker (3), gainScale (4), carFilter (5), gainNode (6)
+                for(let i=0; i < this.nodes.length; i += 7) {
+                    const envelopeSmoother = this.nodes[i + 2];
+                    if (envelopeSmoother && envelopeSmoother.frequency) {
+                        envelopeSmoother.frequency.setValueAtTime(newCutoff, this.context.currentTime);
+                    }
+                }
+            }
+            
+            // Allows dynamic update of the floor gain
+            updateFloorGain(newFloorDb) {
+                const newFloorGain = dbToGain(newFloorDb);
+                 // The Gain Node (VCA) is the 7th node (index 6) in every group of 7
+                for(let i=0; i < this.nodes.length; i += 7) {
+                    const gainNode = this.nodes[i + 6];
+                    if (gainNode && gainNode.gain) {
+                        // Use setTargetAtTime for smooth parameter change
+                        gainNode.gain.setTargetAtTime(newFloorGain, this.context.currentTime, 0.01);
+                    }
+                }
+            }
+        }
+        
+        // --- Audio Context and Playback Control ---
+
+        function initAudioContext() {
+            if (!audioContext || audioContext.state === 'closed') {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                destinationNode = audioContext.createMediaStreamDestination();
+                setStatus("Ready to play. Click Play to start.", false);
+            }
+        }
+
+        function startPlayback() {
+            if (isPlaying) {
+                stopPlayback();
+                return;
+            }
+            
+            initAudioContext();
+            if (audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+
+            if (!modulatorBuffer) {
+                setStatus("ERROR: Modulator audio is required.", true);
+                return;
+            }
+            
+            if (modulatorDuration === 0) {
+                // Safety check in case loadFile didn't run, though it should have
+                modulatorDuration = modulatorBuffer.duration;
+            }
+
+            if (!isPianoMode && !carrierBuffer) {
+                setStatus("ERROR: Carrier audio is required when Piano Mode is off.", true);
+                return;
+            }
+            
+            // Reset recorded chunks
+            recordedChunks = [];
+            
+            // 1. Create Modulator Source
+            modulatorSource = audioContext.createBufferSource();
+            modulatorSource.buffer = modulatorBuffer;
+            
+            // FIX #2: Stop the modulator from looping and stop playback when it finishes
+            modulatorSource.loop = false;
+            modulatorSource.onended = () => {
+                if (isPlaying) {
+                    // Give a small moment for final audio processing before stopping everything
+                    setTimeout(stopPlayback, 50); 
+                    setStatus("Modulator finished. Playback stopped.", false);
+                }
+            };
+
+            // 2. Create Carrier Source (Buffer or Dummy for Piano Mode)
+            if (isPianoMode) {
+                // In piano mode, this is a central GainNode to which all active oscillators connect.
+                carrierSource = audioContext.createGain();
+                carrierSource.gain.value = 1.0; 
+            } else {
+                carrierSource = audioContext.createBufferSource();
+                carrierSource.buffer = carrierBuffer;
+                carrierSource.loop = true;
+                carrierSource.start(0);
+            }
+
+            // 3. Create and Connect Vocoder
+            const numBands = parseInt(document.getElementById('bands-slider').value);
+            const cutoffFreq = parseInt(document.getElementById('cutoff-slider').value);
+            const floorDb = parseInt(document.getElementById('floor-gain-slider').value);
+            
+            vocoder = new Vocoder(audioContext, modulatorSource, carrierSource, numBands, cutoffFreq, floorDb);
+
+            // Start Modulator
+            modulatorSource.start(0);
+            
+            // Record start time and start progress tracker
+            playbackStartTime = audioContext.currentTime; 
+            startProgressTracker();
+            
+            // Start recording
+            startRecording();
+            
+            // Ensure visualization starts reading the new analyser
+            startVisualization(); 
+
+            isPlaying = true;
+            updatePlayButton();
+            setStatus("VOC running: Recording output...", false);
+        }
+
+        function stopPlayback() {
+            if (!isPlaying) return;
+
+            stopRecording();
+            stopVisualization(); // Stop drawing loop
+            stopProgressTracker(); // Stop progress tracking
+
+            if (vocoder) {
+                vocoder.stop();
+                vocoder = null;
+            }
+            
+            if (modulatorSource) {
+                try { modulatorSource.stop(0); } catch (e) {}
+                modulatorSource = null;
+            }
+            // Only stop buffer source if not in piano mode
+            if (carrierSource && !isPianoMode) {
+                try { carrierSource.stop(0); } catch (e) {}
+                carrierSource = null;
+            }
+            
+            // Stop all active piano oscillators
+            activeOscillators.forEach(({osc}) => {
+                try { osc.stop(); } catch (e) {}
+            });
+            activeOscillators.clear();
+            
+            // Manually clear key feedback
+            document.querySelectorAll('.key-active-white, .key-active-black').forEach(el => {
+                el.classList.remove('key-active-white', 'key-active-black');
+            });
+
+            isPlaying = false;
+            updatePlayButton();
+            setStatus("Playback stopped. Output ready for download.", false);
+        }
+        
+        // --- File Loading Handlers ---
+
+        async function loadFile(fileInputId, infoElementId, bufferType) {
+            initAudioContext();
+            stopPlayback();
+
+            const file = document.getElementById(fileInputId).files[0];
+            const infoEl = document.getElementById(infoElementId);
+            infoEl.textContent = 'Loading...';
+            
+            if (!file) {
+                if (bufferType === 'modulator') {
+                    modulatorBuffer = null;
+                    modulatorDuration = 0;
+                }
+                if (bufferType === 'carrier') carrierBuffer = null;
+                infoEl.textContent = 'No file loaded.';
+                updatePlayButton();
+                return;
+            }
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+                
+                if (bufferType === 'modulator') {
+                    modulatorBuffer = audioBuffer;
+                    modulatorDuration = audioBuffer.duration;
+                } else {
+                    carrierBuffer = audioBuffer;
+                }
+                
+                const duration = audioBuffer.duration.toFixed(2);
+                infoEl.textContent = `${file.name} (${duration}s) loaded.`;
+                setStatus(`File loaded: ${file.name}.`, false);
+            } catch (error) {
+                console.error("Audio Load Error:", error);
+                openModal("Load Error", `Could not decode file. Please ensure it is a valid audio or video format (e.g., MP3, WAV, MP4, OGG).`);
+                infoEl.textContent = 'Load failed.';
+            }
+            updatePlayButton();
+        }
+
+        // --- Progress Tracker Logic ---
+        function startProgressTracker() {
+            stopProgressTracker(); // Ensure any existing loop is stopped
+            updateProgressTracker();
+        }
+
+        function stopProgressTracker() {
+            if (progressAnimationId) {
+                cancelAnimationFrame(progressAnimationId);
+                progressAnimationId = null;
+            }
+            document.getElementById('progress-bar-fill').style.width = '0%';
+            document.getElementById('progress-time').textContent = `0:00 / ${formatTime(modulatorDuration)}`;
+        }
+
+        function updateProgressTracker() {
+            if (!isPlaying || !audioContext || modulatorDuration === 0) {
+                return;
+            }
+
+            const currentTime = audioContext.currentTime;
+            
+            // Calculate elapsed time (no longer looping)
+            let elapsed = (currentTime - playbackStartTime);
+            
+            // Stop progress if the file has finished
+            if (elapsed > modulatorDuration) {
+                elapsed = modulatorDuration;
+            }
+
+            const percentage = (elapsed / modulatorDuration) * 100;
+            
+            document.getElementById('progress-bar-fill').style.width = `${percentage}%`;
+            document.getElementById('progress-time').textContent = `${formatTime(elapsed)} / ${formatTime(modulatorDuration)}`;
+
+            progressAnimationId = requestAnimationFrame(updateProgressTracker);
+        }
+        
+        // --- Piano Carrier Logic ---
+
+        function generatePianoKeys() {
+            const keyboard = document.getElementById('keyboard');
+            keyboard.innerHTML = '';
+            
+            // First, render all white keys
+            const whiteKeys = PIANO_NOTES.filter(n => n.class === 'white');
+            whiteKeys.forEach(note => {
+                const keyEl = document.createElement('div');
+                keyEl.className = 'white-key';
+                keyEl.dataset.note = note.note;
+                keyEl.dataset.freq = note.freq;
+                keyEl.dataset.key = note.key;
+                // Width calculation handled by CSS for better visual spacing
+
+                const keyLabel = document.createElement('span');
+                keyLabel.textContent = note.key;
+                keyLabel.className = 'key-label';
+                keyEl.appendChild(keyLabel);
+
+                keyboard.appendChild(keyEl);
+            });
+
+            // Then, render all black keys positioned absolutely
+            const blackKeys = PIANO_NOTES.filter(n => n.class === 'black');
+            blackKeys.forEach(note => {
+                const keyEl = document.createElement('div');
+                keyEl.className = 'black-key';
+                keyEl.dataset.note = note.note;
+                keyEl.dataset.freq = note.freq;
+                keyEl.dataset.key = note.key;
+                
+                // Position black keys over the white keys using the offset property
+                // E.g., C# is offset 0.5, D# is offset 1.5, etc.
+                const leftPosition = note.offset * WHITE_KEY_WIDTH_PERCENT;
+                keyEl.style.left = `${leftPosition}%`;
+                
+                const keyLabel = document.createElement('span');
+                keyLabel.textContent = note.key;
+                keyLabel.className = 'key-label';
+                keyEl.appendChild(keyLabel);
+
+                keyboard.appendChild(keyEl);
+            });
+            
+            // Add event listeners to ALL keys (white and black)
+            document.querySelectorAll('#keyboard > div').forEach(keyEl => {
+                const noteName = keyEl.dataset.note;
+
+                keyEl.addEventListener('mousedown', () => startNote(noteName, keyEl));
+                keyEl.addEventListener('mouseup', () => stopNote(noteName, keyEl));
+                keyEl.addEventListener('mouseleave', () => stopNote(noteName, keyEl));
+                keyEl.addEventListener('touchstart', (e) => { e.preventDefault(); startNote(noteName, keyEl); });
+                keyEl.addEventListener('touchend', (e) => { e.preventDefault(); stopNote(noteName, keyEl); });
+                keyEl.addEventListener('touchcancel', (e) => { e.preventDefault(); stopNote(noteName, keyEl); });
+            });
+        }
+        
+        function startNote(noteName, keyEl) {
+            initAudioContext();
+            if (!isPlaying || !isPianoMode || activeOscillators.has(noteName)) return;
+            
+            const note = PIANO_NOTES.find(n => n.note === noteName);
+            if (!note) return;
+            
+            const now = audioContext.currentTime;
+
+            const osc = audioContext.createOscillator();
+            const filter = audioContext.createBiquadFilter(); // FIX: Added lowpass filter
+            const gain = audioContext.createGain();
+            
+            osc.frequency.setValueAtTime(note.freq, now);
+            osc.type = 'sawtooth'; 
+            
+            // Lowpass Filter for 'Fan Trim' Fix
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(4500, now); // Cutoff at 4.5kHz for a warmer sound
+            
+            // VCA Envelope (Attack/Decay/Sustain)
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.7, now + 0.05); // Quick Attack to 70% max
+            gain.gain.linearRampToValueAtTime(0.5, now + 0.2); // Decay to 50% Sustain level
+            
+            // Connection: Oscillator -> Filter -> Gain -> Vocoder Carrier Source
+            osc.connect(filter);
+            filter.connect(gain);
+
+            if (vocoder) {
+                // If vocoder is running, connect to its central carrier input GainNode
+                gain.connect(vocoder.carrierSource);
+            } else {
+                // If not playing vocoder, connect directly to output (for testing synth)
+                gain.connect(audioContext.destination);
+            }
+            
+            osc.start(now);
+            activeOscillators.set(noteName, { osc, gain, filter });
+            
+            // Visual feedback
+            keyEl.classList.add(keyEl.classList.contains('white-key') ? 'key-active-white' : 'key-active-black');
+        }
+
+        function stopNote(noteName, keyEl) {
+            if (!activeOscillators.has(noteName)) return;
+
+            const { osc, gain, filter } = activeOscillators.get(noteName);
+            const now = audioContext.currentTime;
+            
+            // Release stage
+            gain.gain.cancelScheduledValues(now);
+            gain.gain.setTargetAtTime(0, now, 0.1); // Release Time (100ms)
+            
+            // Stop the oscillator after release time
+            osc.stop(now + 0.15); 
+            
+            // Disconnect after stopping
+            setTimeout(() => {
+                try {
+                    filter.disconnect(gain); // Disconnect filter from gain
+                    osc.disconnect(filter);  // Disconnect oscillator from filter
+                    if(vocoder) gain.disconnect(vocoder.carrierSource);
+                    else gain.disconnect(audioContext.destination);
+                } catch(e) { /* ignore safe disconnect errors */ }
+            }, 160); // Timeout matches stop time + margin
+
+            activeOscillators.delete(noteName);
+
+            // Visual feedback
+            keyEl.classList.remove('key-active-white', 'key-active-black');
+        }
+
+        // Keyboard mapping for piano (A-L, W-Y etc.)
+        document.addEventListener('keydown', (e) => {
+            if (!isPianoMode) return;
+            const note = PIANO_NOTES.find(n => n.key === e.key.toUpperCase());
+            const keyEl = document.querySelector(`[data-key="${e.key.toUpperCase()}"]`);
+            if (note && !e.repeat && keyEl) {
+                startNote(note.note, keyEl);
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (!isPianoMode) return;
+            const note = PIANO_NOTES.find(n => n.key === e.key.toUpperCase());
+            const keyEl = document.querySelector(`[data-key="${e.key.toUpperCase()}"]`);
+            if (note && keyEl) {
+                stopNote(note.note, keyEl);
+            }
+        });
+
+        // --- Recording Logic ---
+        
+        function startRecording() {
+            if (!destinationNode) return;
+
+            try {
+                mediaRecorder = new MediaRecorder(destinationNode.stream, { mimeType: 'audio/webm;codecs=opus' }); 
+                mediaRecorder.ondataavailable = (e) => {
+                    if (e.data.size > 0) {
+                        recordedChunks.push(e.data);
+                    }
+                };
+                mediaRecorder.start();
+            } catch (error) {
+                console.error("MediaRecorder failed to start:", error);
+                openModal("Recording Error", "The browser's recording feature is not supported or failed to initialize.");
+                stopPlayback();
+            }
+        }
+
+        function stopRecording() {
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+                mediaRecorder = null;
+            }
+        }
+        
+        function downloadAudio() {
+            if (recordedChunks.length === 0) {
+                openModal("Download Error", "No audio has been recorded. Press Play, wait a moment, then press Stop first.");
+                return;
+            }
+            
+            const blob = new Blob(recordedChunks, { type: 'audio/webm' }); 
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            
+            a.style.display = 'none';
+            a.href = url;
+            a.download = 'vocoder_output_' + Date.now() + '.webm';
+            document.body.appendChild(a);
+            a.click();
+            
+            window.URL.revokeObjectURL(url);
+            try { document.body.removeChild(a); } catch(e) {}
+            
+            setStatus(`Download started for vocoder_output.webm.`, false);
+            recordedChunks = []; 
+            updatePlayButton();
+        }
+
+        // --- Visualization Logic ---
+        const canvas = document.getElementById('visualizer');
+        const canvasCtx = canvas.getContext('2d');
+        let visualizationFrameId;
+
+        // Set up canvas size on load/resize
+        const resizeCanvas = () => {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+        };
+
+        function startVisualization() {
+            if (vocoder && vocoder.analyserNode) {
+                resizeCanvas();
+                drawVisualization();
+            }
+        }
+
+        function stopVisualization() {
+            if (visualizationFrameId) {
+                cancelAnimationFrame(visualizationFrameId);
+                visualizationFrameId = null;
+            }
+            // Clear canvas
+            const bgColor = getComputedStyle(document.documentElement).getPropertyValue('--border-color');
+            canvasCtx.fillStyle = bgColor;
+            canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        
+        function drawVisualization() {
+            visualizationFrameId = requestAnimationFrame(drawVisualization);
+
+            if (!vocoder || !vocoder.analyserNode) {
+                stopVisualization(); // Safety measure if vocoder stops unexpectedly
+                return;
+            }
+            
+            const analyser = vocoder.analyserNode;
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            
+            analyser.getByteFrequencyData(dataArray);
+
+            const bgColor = getComputedStyle(document.documentElement).getPropertyValue('--border-color');
+            const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--accent-color');
+
+            canvasCtx.fillStyle = bgColor;
+            canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const barWidth = (canvas.width / bufferLength) * 1.5;
+            let barHeight;
+            let x = 0;
+
+            for(let i = 0; i < bufferLength; i++) {
+                barHeight = dataArray[i] * (canvas.height / 255); 
+
+                canvasCtx.fillStyle = accentColor; 
+                canvasCtx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
+
+                x += barWidth + 1;
+            }
+        }
+        
+        // --- Event Listeners and Initialization ---
+
+        function init() {
+            generatePianoKeys();
+            window.addEventListener('resize', resizeCanvas);
+            resizeCanvas(); // Initial canvas sizing
+            
+            // 1. File Input Listeners
+            document.getElementById('modulator-file').addEventListener('change', () => loadFile('modulator-file', 'modulator-info', 'modulator'));
+            document.getElementById('carrier-file').addEventListener('change', () => loadFile('carrier-file', 'carrier-info', 'carrier'));
+
+            // 2. Play/Download Button Listeners
+            document.getElementById('play-button').addEventListener('click', startPlayback);
+            document.getElementById('download-button').addEventListener('click', downloadAudio);
+            
+            // 3. Piano Mode Toggle
+            const pianoToggle = document.getElementById('piano-mode-toggle');
+            const carrierUpload = document.getElementById('carrier-upload-section');
+            pianoToggle.addEventListener('change', (e) => {
+                isPianoMode = e.target.checked;
+                carrierUpload.classList.toggle('hidden', isPianoMode);
+                stopPlayback(); 
+                updatePlayButton();
+            });
+            carrierUpload.classList.toggle('hidden', isPianoMode);
+
+            // 4. Vocoder Settings Sliders
+            document.getElementById('bands-slider').addEventListener('input', (e) => {
+                document.getElementById('bands-value').textContent = e.target.value;
+                if(isPlaying) stopPlayback(); // MUST restart to apply band count change
+            });
+            
+            document.getElementById('cutoff-slider').addEventListener('input', (e) => {
+                const val = parseInt(e.target.value);
+                document.getElementById('cutoff-value').textContent = val;
+                if(vocoder) vocoder.updateCutoff(val);
+            });
+            
+            document.getElementById('floor-gain-slider').addEventListener('input', (e) => {
+                const val = parseInt(e.target.value);
+                document.getElementById('floor-gain-value').textContent = val;
+                if(vocoder) vocoder.updateFloorGain(val);
+            });
+
+            // 5. Dark/Light Mode Switcher
+            const themeToggle = document.getElementById('theme-mode-toggle');
+            const themeLabel = document.getElementById('theme-label');
+            themeToggle.addEventListener('change', (e) => {
+                if (e.target.checked) {
+                    document.body.classList.add('light-mode');
+                    themeLabel.textContent = "Light Mode";
+                } else {
+                    document.body.classList.remove('light-mode');
+                    themeLabel.textContent = "Dark Mode";
+                }
+            });
+            
+            // 6. Initial Context and Visualization Setup
+            initAudioContext();
+            stopVisualization(); // Ensure canvas is cleared initially
+            updatePlayButton(); // Set initial button state
+            stopProgressTracker(); // Set initial progress bar state
+        }
+        
+        window.onload = init;
+    </script>
+</body>
+</html>
